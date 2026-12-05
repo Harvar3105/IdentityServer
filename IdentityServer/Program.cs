@@ -45,7 +45,7 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 var lockoutMaxFailedAttempts = builder.Configuration.GetValue<int?>("Security:LockoutMaxFailedAttempts")
   ?? throw new InvalidOperationException("Security:LockoutMaxFailedAttempts is not configured.");
