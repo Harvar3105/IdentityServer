@@ -65,7 +65,7 @@ public class ProfilePictureController : ControllerBase
     var entityTag = new EntityTagHeaderValue($"\"{metadata.ContentHash}\"");
     var responseHeaders = Response.GetTypedHeaders();
     responseHeaders.ETag = entityTag;
-    responseHeaders.LastModified = new DateTimeOffset(DateTime.SpecifyKind(metadata.UpdatedAt, DateTimeKind.Utc));
+    responseHeaders.LastModified = new DateTimeOffset(metadata.UpdatedAt);
     Response.Headers.CacheControl = "public, no-cache";
     Response.Headers.XContentTypeOptions = "nosniff";
     Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";

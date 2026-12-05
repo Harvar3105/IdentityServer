@@ -19,6 +19,6 @@ public class ProfilePictureResponse
     Height = metadata.Image.Height,
     SizeBytes = metadata.SizeBytes,
     ContentHash = metadata.ContentHash,
-    UpdatedAt = DateTime.SpecifyKind(metadata.UpdatedAt, DateTimeKind.Utc)
+    UpdatedAt = metadata.UpdatedAt
   };
 }
