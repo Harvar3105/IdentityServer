@@ -1,16 +1,12 @@
 using IdentityServer.Domain.Dtos;
 using IdentityServer.Domain.Repositories;
 using IdentityServer.Entities;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace IdentityServer.Repositories;
 
 public class ProfilePictureRepository : IProfilePictureRepository
 {
-  private const int SqlUniqueConstraintViolation = 2627;
-  private const int SqlUniqueIndexViolation = 2601;
-
   private readonly ApplicationDbContext _dbContext;
 
   public ProfilePictureRepository(ApplicationDbContext dbContext)
@@ -39,8 +35,7 @@ public class ProfilePictureRepository : IProfilePictureRepository
     {
       await _dbContext.SaveChangesAsync(cancellationToken);
     }
-    catch (DbUpdateException ex) when (ex.InnerException is SqlException
-      { Number: SqlUniqueConstraintViolation or SqlUniqueIndexViolation })
+    catch (DbUpdateException ex) when (ex.IsUniqueViolation())
     {
       _dbContext.Entry(picture).State = EntityState.Detached;
       await UpdateExisting(picture, cancellationToken);

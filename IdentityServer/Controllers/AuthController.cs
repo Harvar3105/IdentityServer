@@ -5,9 +5,9 @@ using IdentityServer.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using IdentityServer.Middleware;
+using IdentityServer.Repositories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -52,7 +52,7 @@ public class AuthController : ControllerBase
     {
       result = await _userManager.CreateAsync(user, request.Password);
     }
-    catch (DbUpdateException exception) when (IsUniqueIndexViolation(exception))
+    catch (DbUpdateException exception) when (exception.IsUniqueViolation())
     {
       // Identity's duplicate check passed, but a concurrent registration took the username or email first.
       var duplicateErrors = await DescribeTakenIdentifiers(request.Username, request.Email);
@@ -177,10 +177,6 @@ public class AuthController : ControllerBase
   private bool TryGetCurrentUserId(out Guid userId) => Guid.TryParse(_userManager.GetUserId(User), out userId);
 
   private string GetIpAddress() => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
-  // 2601: duplicate key in a unique index, 2627: unique constraint violation.
-  private static bool IsUniqueIndexViolation(DbUpdateException exception) =>
-    exception.InnerException is SqlException { Number: 2601 or 2627 };
 
   private async Task<List<IdentityError>> DescribeTakenIdentifiers(string username, string email)
   {
