@@ -1,29 +1,25 @@
-# IdentityServer stack: the server and its SQL Server, configured by the files in instances/ (see README.md).
+# IdentityServer stack: the server and its PostgreSQL, configured by the files in instances/ (see README.md).
 #   docker network create shared-network
 #   docker compose --env-file instances/.env up -d --build
-# COMPOSE_PROFILES selects the SQL Server mode: "persistent" or "test". Run "down" before switching modes.
+# COMPOSE_PROFILES selects the PostgreSQL mode: "persistent" or "test". Run "down" before switching modes.
 
 name: identityserver
 
-x-sqlserver: &sqlserver
-  image: mcr.microsoft.com/mssql/server:2022-latest
-  environment:
-    - ACCEPT_EULA=Y
-    - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD is not set}
-    - MSSQL_PID=${DB_EDITION:-Express}
+x-postgres: &postgres
+  image: postgres:17-alpine
   ports:
-    - "${DB_PORT:-1433}:1433"
-  # "Login failed" also means the server accepts connections: a wrong MSSQL_SA_PASSWORD (e.g. an existing volume
-  # created with another one) then fails the server with a clear error instead of an endless unhealthy wait.
+    - "${DB_PORT:-5432}:5432"
+  # TCP check: during the first-start initialization PostgreSQL listens only on its Unix socket,
+  # so the server is not reported healthy before the initialization has finished.
   healthcheck:
-    test: [ "CMD-SHELL", "out=$$(/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" 2>&1) || echo \"$$out\" | grep -q 'Login failed'" ]
-    interval: 10s
+    test: [ "CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1" ]
+    interval: 5s
     retries: 10
-    start_period: 20s
+    start_period: 10s
   networks:
     default:
-      # Both modes are reachable as "sqlserver", so connection strings do not depend on the mode.
-      aliases: [ "sqlserver" ]
+      # Both modes are reachable as "postgres", so connection strings do not depend on the mode.
+      aliases: [ "postgres" ]
 
 services:
   authserver:
@@ -38,13 +34,13 @@ services:
       - ./instances:/app/config:ro
     ports:
       - "${AUTH_PORT:?AUTH_PORT is not set}:8080"
-    # Only the SQL Server of the active profile exists; with an empty COMPOSE_PROFILES (external SQL Server)
+    # Only the PostgreSQL of the active profile exists; with an empty COMPOSE_PROFILES (external PostgreSQL)
     # both are ignored.
     depends_on:
-      sqlserver:
+      postgres:
         condition: service_healthy
         required: false
-      sqlserver-test:
+      postgres-test:
         condition: service_healthy
         required: false
     networks:
@@ -52,22 +48,21 @@ services:
       - shared-network
 
   # Data is kept in a named volume and survives "down"; the container restarts with Docker.
-  sqlserver:
-    <<: *sqlserver
+  postgres:
+    <<: *postgres
     profiles: [ "persistent" ]
     restart: unless-stopped
     volumes:
-      - sqlserver_data:/var/opt/mssql
+      - postgres_data:/var/lib/postgresql/data
 
   # No volume: "down" deletes all databases, so every test run starts from an empty server.
-  sqlserver-test:
-    <<: *sqlserver
+  postgres-test:
+    <<: *postgres
     profiles: [ "test" ]
     restart: "no"
 
 volumes:
-  # Resolves to identityserver_sqlserver_data, so databases of the former separate SQL Server stack are kept.
-  sqlserver_data:
+  postgres_data:
 
 networks:
   # Lets client project containers reach authserver; the database stays on the stack's own network.
