@@ -18,10 +18,10 @@ only; the code is never copied per project.
 | Runtime          | .NET 10 (`net10.0`), ASP.NET Core Web API                    |
 | Identity         | ASP.NET Core Identity (`User`/`Role` with `Guid` keys)       |
 | Tokens           | JWT Bearer (HMAC-SHA256), refresh tokens stored as SHA-256 hashes |
-| Persistence      | Entity Framework Core 9 + SQL Server                         |
+| Persistence      | Entity Framework Core 9 + PostgreSQL (Npgsql)                |
 | Protection       | Account lockout, per-IP rate limiting on `/api/auth/*`       |
 | API docs         | Swagger + OpenAPI (Development only)                         |
-| Containerization | Dockerfile (multi-stage), one compose stack: server + SQL Server |
+| Containerization | Dockerfile (multi-stage), one compose stack: server + PostgreSQL |
 | Tests            | xUnit + EF Core SQLite in-memory                             |
 
 ## Directory Layout
@@ -32,9 +32,9 @@ IdentityServer/                      # repository root
 ├── .gitignore                       # ignores everything in instances/ except the templates
 ├── .dockerignore                    # keeps bin/obj, instances/ and appsettings*.json out of the image
 ├── Dockerfile                       # SDK build stage -> aspnet runtime stage
-├── docker-compose.yml               # stack "identityserver": server (mounts instances/ as /app/config) + SQL Server
+├── docker-compose.yml               # stack "identityserver": server (mounts instances/ as /app/config) + PostgreSQL
 ├── instances/                       # instance configuration; real files are git-ignored
-│   ├── example.env                  # template for .env: compose project name, port, environment, SA password
+│   ├── example.env                  # template for .env: compose project name, port, environment, PostgreSQL password
 │   ├── appsettingsExample.json      # template for appsettings.json / appsettings.Development.json
 │   ├── rolesExample.json            # template for roles.json: "Roles" section, every environment
 │   └── usersExample.json            # template for users.json: seed users, Development only
@@ -102,7 +102,8 @@ IdentityServer/                      # repository root
     │       ├── RoleSettings.cs      # options model for the "Roles" section
     │       └── SeedSettings.cs      # options model for development seed users
     ├── Repositories/
-    │   └── ProfilePictureRepository.cs  # EF Core storage in SQL Server, upsert without loading old bytes
+    │   ├── DbUpdateExceptionExtensions.cs  # IsUniqueViolation: PostgreSQL unique violation (23505)
+    │   └── ProfilePictureRepository.cs  # EF Core storage in PostgreSQL, upsert without loading old bytes
     ├── Services/
     │   ├── ImageInspector.cs        # format detection by signature + width/height from JPEG/PNG/WebP headers
     │   ├── ProfilePictureService.cs # upload validation (size, format, dimensions), hashing, get / delete
@@ -110,8 +111,7 @@ IdentityServer/                      # repository root
     ├── Middleware/
     │   ├── RateLimitPolicies.cs     # rate limiter policy names
     │   └── RequestLoggingMiddleware.cs  # Development-only logging of JSON bodies with secrets masked
-    └── Migrations/                  # EF Core migrations (InitialCreate, AddProfilePictures, MapUserClaimsNavigation,
-                                     # AddRefreshTokenSessionId, MakeEmailIndexUnique, AddRefreshTokenHashIndex)
+    └── Migrations/                  # EF Core migrations for PostgreSQL (InitialCreate)
 ```
 
 ## Configuration
@@ -144,7 +144,7 @@ Missing required keys stop the application at startup with an explicit error.
 | `AllowedOrigins`                   | CORS origins allowed to call the API from a browser; empty blocks all |
 | `TrustedProxies`                   | IP addresses or CIDR networks (e.g. the client project's BFF) whose `X-Forwarded-For` is taken as the client IP; empty ignores the header |
 
-Plus `ConnectionStrings:DefaultConnection` for SQL Server.
+Plus `ConnectionStrings:DefaultConnection`, an Npgsql connection string for PostgreSQL.
 
 ### `Roles`
 
@@ -239,11 +239,11 @@ Step-by-step instructions are in [README.md](README.md). In short, after creatin
 
 ```bash
 docker network create shared-network 2>/dev/null || true                 # once per host
-docker compose --env-file instances/.env up -d --build                   # server + SQL Server
+docker compose --env-file instances/.env up -d --build                   # server + PostgreSQL
 ```
 
-`COMPOSE_PROFILES` in `instances/.env` selects the SQL Server mode: `persistent` (named volume,
-restarts with Docker), `test` (no volume, `down` deletes the databases) or empty (external SQL Server).
+`COMPOSE_PROFILES` in `instances/.env` selects the PostgreSQL mode: `persistent` (named volume,
+restarts with Docker), `test` (no volume, `down` deletes the databases) or empty (external PostgreSQL).
 
 The stack name is fixed, so a host runs one IdentityServer stack; a second one would need another
 project name (`-p`), `AUTH_PORT` and `DB_PORT`.
@@ -255,8 +255,8 @@ Tracked in code with `FIXME:` / `TODO:` (see `AGENTS.md`). Open items:
 - Microsoft package versions are 9.0.x while the target framework is `net10.0`.
 - `/api/manage/*` answers 400 for an unknown `userId`, while `/api/profilePicture` uses 404.
 - Reuse detection does not use `SessionId` yet, so it revokes every session of the user.
-- The application connects to SQL Server as `sa`, so a leaked connection string gives full control
-  of the SQL Server instance.
+- The application connects to PostgreSQL as the superuser `postgres`, so a leaked connection string
+  gives full control of the PostgreSQL instance.
 - No cleanup of expired/revoked refresh tokens yet.
 - Access tokens are signed with a shared HMAC secret, so any resource server that validates them
   locally can also issue them; RS256/ES256 with a JWKS endpoint is planned.

@@ -11,7 +11,7 @@ IdentityServer.Tests/
 ```
 
 Unit tests that need a database use SQLite in-memory (see `Unit/Services/TokenServiceFixture.cs`), so no
-SQL Server, Docker or `appsettings*.json` is required to run them.
+PostgreSQL, Docker or `appsettings*.json` is required to run them.
 
 All commands below are run from the repository root.
 

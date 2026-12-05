@@ -10,7 +10,7 @@ each with its own database and configuration.
 ## Requirements
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) — for local runs and tests
-- [Docker](https://docs.docker.com/get-docker/) with Docker Compose — for SQL Server and deployment
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose — for PostgreSQL and deployment
 
 ## Configuration files
 
@@ -19,7 +19,7 @@ the real files are git-ignored.
 
 | Real file (git-ignored)                  | Template                                                   | Purpose                                                    |
 |------------------------------------------|------------------------------------------------------------|------------------------------------------------------------|
-| `instances/.env`                         | [example.env](instances/example.env)                       | Docker Compose: port, environment, SQL Server mode and logins |
+| `instances/.env`                         | [example.env](instances/example.env)                       | Docker Compose: port, environment, PostgreSQL mode and password |
 | `instances/appsettings.json`             | [appsettingsExample.json](instances/appsettingsExample.json) | Application settings in Production                       |
 | `instances/appsettings.Development.json` | [appsettingsExample.json](instances/appsettingsExample.json) | Application settings in Development                      |
 | `instances/roles.json`                   | [rolesExample.json](instances/rolesExample.json)           | Roles of the instance, every environment                   |
@@ -38,14 +38,15 @@ The application stops at startup with an explicit error if a required key is mis
 
 - `instances/.env`
   - `AUTH_PORT` — host port of the server.
-  - `MSSQL_SA_PASSWORD` — SQL Server administrator password. The application connects as `sa` and
-    creates its database on the first start, so it must match `Password` in the connection strings of
-    `appsettings*.json`.
-  - `COMPOSE_PROFILES`, `DB_PORT`, `DB_EDITION` — mode, host port and edition of the SQL Server, see
-    [SQL Server modes](#sql-server-modes).
+  - `POSTGRES_PASSWORD` — password of the PostgreSQL superuser `postgres`. The application connects
+    as `postgres` and creates its database on the first start, so it must match `Password` in the
+    connection strings of `appsettings*.json`.
+  - `COMPOSE_PROFILES`, `DB_PORT` — mode and host port of the PostgreSQL, see
+    [PostgreSQL modes](#postgresql-modes).
 - `instances/appsettings*.json`
-  - `ConnectionStrings:DefaultConnection` — the host is `sqlserver` when the server runs in Docker
-    and `localhost,<DB_PORT>` when it runs with `dotnet run`.
+  - `ConnectionStrings:DefaultConnection` — an Npgsql connection string,
+    `Host=postgres;Port=5432;Database=<name>;Username=postgres;Password=<POSTGRES_PASSWORD>`. The host is
+    `postgres` when the server runs in Docker; with `dotnet run` use `Host=localhost;Port=<DB_PORT>`.
   - `Security:JWTSecret` — a unique random value of at least 32 bytes, e.g. `openssl rand -base64 48`.
   - `Security:JWTIssuer` / `Security:JWTAudience` — the values the client project validates.
   - `Security:AllowedOrigins` — browser origins of the client project.
@@ -76,11 +77,11 @@ cp instances/usersExample.json instances/users.json
 ```
 
 Then edit the copies as described in [Values to change](#values-to-change).
-For a local run, set the host in `appsettings.Development.json` to `localhost,<DB_PORT>`.
+For a local run, set `Host=localhost;Port=<DB_PORT>` in `appsettings.Development.json`.
 
 ### 2a. Run in Docker
 
-The server and its SQL Server run in one compose stack named `identityserver`:
+The server and its PostgreSQL run in one compose stack named `identityserver`:
 
 ```bash
 docker network create shared-network 2>/dev/null || true
@@ -90,7 +91,7 @@ docker compose --env-file instances/.env up -d --build
 `shared-network` lets containers of client projects reach the server as `authserver:8080`; the
 database is only on the stack's own network.
 
-The SQL Server starts first, then the server starts, applies
+PostgreSQL starts first, then the server starts, creates its database, applies
 migrations and creates the roles. The server listens on `http://localhost:<AUTH_PORT>`. With
 `ASPNETCORE_ENVIRONMENT=Development` in `instances/.env`, seed users are created and Swagger UI is
 available at `http://localhost:<AUTH_PORT>/swagger`.
@@ -103,17 +104,17 @@ docker compose --env-file instances/.env restart authserver   # apply configurat
 docker compose --env-file instances/.env down                 # stop the stack (data is kept in persistent mode)
 ```
 
-#### SQL Server modes
+#### PostgreSQL modes
 
-`COMPOSE_PROFILES` in `instances/.env` selects how the stack runs the SQL Server:
+`COMPOSE_PROFILES` in `instances/.env` selects how the stack runs PostgreSQL:
 
 | Mode         | Data                                                         | Restart              |
 |--------------|--------------------------------------------------------------|----------------------|
-| `persistent` | kept in the `identityserver_sqlserver_data` volume           | with Docker          |
+| `persistent` | kept in the `identityserver_postgres_data` volume            | with Docker          |
 | `test`       | inside the container; `down` deletes all databases           | no                   |
-| empty        | no SQL Server in the stack; connection strings point to an external one | —     |
+| empty        | no PostgreSQL in the stack; connection strings point to an external one | —     |
 
-In both modes the database is reachable as `sqlserver`, so connection strings do not change. Stop the
+In both modes the database is reachable as `postgres`, so connection strings do not change. Stop the
 stack before switching modes:
 
 ```bash
@@ -122,18 +123,18 @@ docker compose --env-file instances/.env down
 docker compose --env-file instances/.env up -d
 ```
 
-`MSSQL_SA_PASSWORD` only takes effect when the `identityserver_sqlserver_data` volume is created. If
-the server fails with `Login failed for user 'sa'`, the volume was created with another password:
-put that password into `instances/.env`, or remove the volume (`docker volume rm identityserver_sqlserver_data`,
-deletes all databases) so that it is created again.
+`POSTGRES_PASSWORD` only takes effect when the `identityserver_postgres_data` volume is created. If
+the server fails with `password authentication failed for user "postgres"`, the volume was created with
+another password: put that password into `instances/.env` and the connection strings, or remove the
+volume (`docker volume rm identityserver_postgres_data`, deletes all databases) so that it is created again.
 
 ### 2b. Or run locally
 
-Start only the SQL Server from the stack, then the server with `dotnet run`:
+Start only PostgreSQL from the stack, then the server with `dotnet run`:
 
 ```bash
 docker network create shared-network 2>/dev/null || true
-docker compose --env-file instances/.env up -d sqlserver      # sqlserver-test in test mode
+docker compose --env-file instances/.env up -d postgres       # postgres-test in test mode
 dotnet run --project IdentityServer --launch-profile http
 ```
 
